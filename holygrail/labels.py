@@ -50,10 +50,10 @@ class LabelTable:
     threshold: np.ndarray  # 0.5 * ATR14_5m at t (old heads only)
     y_5m: np.ndarray
     y_5m_dir: np.ndarray  # alias of y_5m; same array, never a second definition
-    y_5m_nextclose_vs_typ: np.ndarray  # Round 3: 1/0, never a feature
-    y_5m_nextclose_vs_close: np.ndarray  # Round 5 L2: next close vs this close
-    y_5m_close2_vs_typ: np.ndarray  # Round 4 A: close(t+2) vs typical(t)
-    y_5m_close2_vs_close: np.ndarray  # Round 4 B: close(t+2) vs close(t)
+    y_5m_nextclose_vs_typ: np.ndarray  # reference only: next close vs this typical
+    y_5m_nextclose_vs_close: np.ndarray  # scored 5m head: next close vs this close
+    y_5m_close2_vs_typ: np.ndarray  # reference only: close(t+2) vs typical(t)
+    y_5m_close2_vs_close: np.ndarray  # scored 10m head: close(t+2) vs this close
     y_30m: np.ndarray
     y_1h_structure: np.ndarray
     label_valid_5m: np.ndarray
@@ -145,7 +145,7 @@ def nextclose_vs_typ(m1: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
 
 
 def nextclose_vs_close(m1: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
-    """Round 5 L2. 1 if next 5m close > this 5m close. Not a feature."""
+    """Scored 5m head. 1 if next 5m close > this 5m close. Not a feature."""
     return _close_ahead_vs_ref(m1, n_bars=1, ref="close")
 
 
@@ -194,7 +194,7 @@ def close2_vs_typ(m1: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
 
 
 def close2_vs_close(m1: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
-    """Round 4 B. 1 if close of 5m bar t+2 > close of bar t. Not a feature."""
+    """Scored 10m head. 1 if close of 5m bar t+2 > close of bar t. Not a feature."""
     return _close_ahead_vs_ref(m1, n_bars=2, ref="close")
 
 
