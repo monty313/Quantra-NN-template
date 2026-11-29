@@ -1,7 +1,8 @@
 """ACT paper-FIRE from existing 180 + TF-agree flags. Leak-free. Observation only.
 
 TIDE: sign(s20_gap_1h). long_only / short_only. FLAT only if gap==0.
-FIRE_BUY: tide long AND mom_sign_5m long AND agree_5_1h. FIRE_SELL mirror.
+FIRE_BUY (v1): tide long AND mom_sign_5m long AND agree_5_1h. FIRE_SELL mirror.
+FIRE_BUY (v1+30m): v1 AND agree_5_30 (mom_sign_30m == mom_sign_5m, both nonzero).
 Never fire against 1h tide. WAIT is not a miss.
 """
 
@@ -79,9 +80,13 @@ def build_act(X: pd.DataFrame) -> pd.DataFrame:
     tide = flags["mom_sign_1h"].to_numpy()
     s5 = flags["mom_sign_5m"].to_numpy()
     a51 = flags["agree_5_1h"].to_numpy()
+    a530 = flags["agree_5_30"].to_numpy()
     buy = (tide == 1.0) & (s5 == 1.0) & (a51 == 1.0)
     sell = (tide == -1.0) & (s5 == -1.0) & (a51 == 1.0)
+    buy30 = buy & (a530 == 1.0)
+    sell30 = sell & (a530 == 1.0)
     fire = buy | sell
+    fire30 = buy30 | sell30
     side = np.zeros(len(X), dtype=np.float64)
     side[buy] = 1.0
     side[sell] = -1.0
@@ -90,6 +95,9 @@ def build_act(X: pd.DataFrame) -> pd.DataFrame:
     out["fire_buy"] = buy.astype(np.float64)
     out["fire_sell"] = sell.astype(np.float64)
     out["fire"] = fire.astype(np.float64)
+    out["fire_buy_30"] = buy30.astype(np.float64)
+    out["fire_sell_30"] = sell30.astype(np.float64)
+    out["fire_30"] = fire30.astype(np.float64)
     out["side"] = side
     return out
 

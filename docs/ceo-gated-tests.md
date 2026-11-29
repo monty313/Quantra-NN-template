@@ -202,3 +202,6 @@ If CI includes 0, edge at most the CI upper bound at 95%.
 
 Replay: `python scripts/ceo_gated_tests.py`. Leak: `pytest tests/test_act_fire.py -q`.
 
+## v2 scoring fix (Mark critique)
+
+Gross vs cost R, regime-matched placebo, FIRE+30m, tight FIRE v2: `docs/ceo-gated-tests-v2.md`. **No new edge. No Holm. Decision B stands.** Sealed still sealed.

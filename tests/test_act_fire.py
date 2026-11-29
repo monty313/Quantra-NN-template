@@ -29,6 +29,14 @@ def test_fire_never_against_tide():
     assert np.all(act.loc[sell, "tide"].to_numpy() == -1.0)
     assert not np.any(buy & sell)
     assert "fire" not in FEATURE_COLUMNS
+    fire30 = act["fire_30"].to_numpy() == 1.0
+    assert np.all(act.loc[fire30, "fire"].to_numpy() == 1.0)
+    assert np.all(act.loc[fire30, "agree_5_30"].to_numpy() == 1.0)
+    assert np.all(act.loc[fire30, "agree_5_1h"].to_numpy() == 1.0)
+    s30 = act.loc[fire30, "mom_sign_30m"].to_numpy()
+    s5 = act.loc[fire30, "mom_sign_5m"].to_numpy()
+    assert np.all(s30 == s5)
+    assert np.all(s30 != 0)
 
 
 def _mutate(m1, n_bars):
@@ -52,8 +60,9 @@ def _mutate(m1, n_bars):
 def test_mutate_next_close_fire_unchanged():
     m1 = make_m1(800, seed=13)
     m2, t = _mutate(m1, 1)
-    a1 = build_act(build_features(m1).X).loc[t, ["fire", "side", "tide"]].to_numpy(dtype=np.float64)
-    a2 = build_act(build_features(m2).X).loc[t, ["fire", "side", "tide"]].to_numpy(dtype=np.float64)
+    cols = ["fire", "fire_30", "side", "tide"]
+    a1 = build_act(build_features(m1).X).loc[t, cols].to_numpy(dtype=np.float64)
+    a2 = build_act(build_features(m2).X).loc[t, cols].to_numpy(dtype=np.float64)
     assert np.allclose(a1, a2, atol=1e-12)
     i = int(m1.index.get_indexer([t])[0])
     assert nextclose_vs_close(m1)[0][i] == 1.0

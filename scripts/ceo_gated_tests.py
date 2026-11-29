@@ -104,8 +104,11 @@ def pack_fire(
     if n == 0:
         return None
     signed = side[m] * move[m]
+    atr_m = atr[m]
+    gross_r = signed / atr_m
+    cost_r = np.full(n, SPREAD_PRICE, dtype=np.float64) / atr_m
     net = signed - SPREAD_PRICE
-    r = net / atr[m]
+    r = net / atr_m
     hit = (side[m] * np.where(y[m] == 1.0, 1.0, -1.0)) > 0
     # majority / persist vs actual y (not vs fire side)
     y_m = y[m]
@@ -118,13 +121,21 @@ def pack_fire(
         "hit": float(hit.mean()),
         "mean_pips_net": float(net.mean() / PIP),
         "mean_R": float(r.mean()),
+        "mean_gross_R": float(gross_r.mean()),
+        "mean_cost_R": float(cost_r.mean()),
         "majority_hit": maj_hit,
         "persist_hit": persist_hit,
         "signed": signed,
         "net": net,
         "R": r,
+        "gross_R": gross_r,
+        "cost_R": cost_r,
         "idx": np.flatnonzero(m),
     }
+
+
+def _finite_ok(move, atr, y) -> np.ndarray:
+    return np.isfinite(move) & np.isfinite(atr) & (atr > 0) & np.isfinite(y)
 
 
 def placebo_R(
@@ -139,18 +150,117 @@ def placebo_R(
     rng: np.random.Generator,
     n_draw: int,
 ) -> np.ndarray:
-    buy_pool = np.flatnonzero(eligible & (tide == 1.0) & np.isfinite(move) & np.isfinite(atr) & (atr > 0) & np.isfinite(y))
-    sell_pool = np.flatnonzero(eligible & (tide == -1.0) & np.isfinite(move) & np.isfinite(atr) & (atr > 0) & np.isfinite(y))
-    out = np.full(n_draw, np.nan)
+    return placebo_parts(
+        tide=tide,
+        eligible=eligible,
+        n_buy=n_buy,
+        n_sell=n_sell,
+        move=move,
+        atr=atr,
+        y=y,
+        rng=rng,
+        n_draw=n_draw,
+    )["net"]
+
+
+def placebo_parts(
+    *,
+    tide: np.ndarray,
+    eligible: np.ndarray,
+    n_buy: int,
+    n_sell: int,
+    move: np.ndarray,
+    atr: np.ndarray,
+    y: np.ndarray,
+    rng: np.random.Generator,
+    n_draw: int,
+) -> dict:
+    """Random-fire placebo. Same n_buy/n_sell, same eligible pool (caller sets regime)."""
+    ok = eligible.astype(bool) & _finite_ok(move, atr, y)
+    buy_pool = np.flatnonzero(ok & (tide == 1.0))
+    sell_pool = np.flatnonzero(ok & (tide == -1.0))
+    empty = {
+        "gross": np.full(n_draw, np.nan),
+        "cost": np.full(n_draw, np.nan),
+        "net": np.full(n_draw, np.nan),
+    }
     if n_buy > len(buy_pool) or n_sell > len(sell_pool) or (n_buy + n_sell) == 0:
-        return out
+        return empty
+    g = np.full(n_draw, np.nan)
+    c = np.full(n_draw, np.nan)
+    n = np.full(n_draw, np.nan)
     for i in range(n_draw):
         bi = rng.choice(buy_pool, size=n_buy, replace=False) if n_buy else np.array([], dtype=int)
         si = rng.choice(sell_pool, size=n_sell, replace=False) if n_sell else np.array([], dtype=int)
-        r_buy = (move[bi] - SPREAD_PRICE) / atr[bi] if n_buy else np.array([])
-        r_sell = (-move[si] - SPREAD_PRICE) / atr[si] if n_sell else np.array([])
-        out[i] = np.concatenate([r_buy, r_sell]).mean()
-    return out
+        idx = np.concatenate([bi, si])
+        signed = np.concatenate(
+            [move[bi] if n_buy else np.array([]), -move[si] if n_sell else np.array([])]
+        )
+        a = atr[idx]
+        g[i] = float((signed / a).mean())
+        c[i] = float((SPREAD_PRICE / a).mean())
+        n[i] = g[i] - c[i]
+    return {"gross": g, "cost": c, "net": n}
+
+
+def placebo_regime_stratified(
+    *,
+    tide: np.ndarray,
+    regime: np.ndarray,
+    fire: np.ndarray,
+    side: np.ndarray,
+    move: np.ndarray,
+    atr: np.ndarray,
+    y: np.ndarray,
+    rng: np.random.Generator,
+    n_draw: int,
+    bins: tuple[str, ...] = ("low", "mid", "high"),
+) -> dict:
+    """Same n_buy/n_sell *within each ATR regime bin* as FIRE, then pooled mean."""
+    ok = _finite_ok(move, atr, y)
+    empty = {
+        "gross": np.full(n_draw, np.nan),
+        "cost": np.full(n_draw, np.nan),
+        "net": np.full(n_draw, np.nan),
+    }
+    pools = {}
+    counts = {}
+    for rg in bins:
+        in_bin = regime == rg
+        counts[rg] = {
+            "buy": int((fire & (side == 1.0) & in_bin & ok).sum()),
+            "sell": int((fire & (side == -1.0) & in_bin & ok).sum()),
+        }
+        pools[rg] = {
+            "buy": np.flatnonzero(ok & in_bin & (tide == 1.0)),
+            "sell": np.flatnonzero(ok & in_bin & (tide == -1.0)),
+        }
+        if counts[rg]["buy"] > len(pools[rg]["buy"]) or counts[rg]["sell"] > len(pools[rg]["sell"]):
+            return empty
+    g = np.full(n_draw, np.nan)
+    c = np.full(n_draw, np.nan)
+    n = np.full(n_draw, np.nan)
+    for i in range(n_draw):
+        signed_all = []
+        atr_all = []
+        for rg in bins:
+            nb, ns = counts[rg]["buy"], counts[rg]["sell"]
+            bi = rng.choice(pools[rg]["buy"], size=nb, replace=False) if nb else np.array([], dtype=int)
+            si = rng.choice(pools[rg]["sell"], size=ns, replace=False) if ns else np.array([], dtype=int)
+            if nb:
+                signed_all.append(move[bi])
+                atr_all.append(atr[bi])
+            if ns:
+                signed_all.append(-move[si])
+                atr_all.append(atr[si])
+        if not signed_all:
+            continue
+        signed = np.concatenate(signed_all)
+        a = np.concatenate(atr_all)
+        g[i] = float((signed / a).mean())
+        c[i] = float((SPREAD_PRICE / a).mean())
+        n[i] = g[i] - c[i]
+    return {"gross": g, "cost": c, "net": n}
 
 
 def slice_mask(fire: np.ndarray, tide: np.ndarray, regime: np.ndarray, breath: np.ndarray, spec: dict) -> np.ndarray:
@@ -172,12 +282,20 @@ def score_slice(pack, blocks_all, rng) -> dict:
     b = blocks_all[idx]
     boot = boot_mean(R, b, rng, N_BOOT)
     lo, hi = ci95(boot)
+    boot_g = boot_mean(pack["gross_R"], b, rng, N_BOOT)
+    glo, ghi = ci95(boot_g)
+    boot_c = boot_mean(pack["cost_R"], b, rng, N_BOOT)
+    clo, chi = ci95(boot_c)
     return {
         "n": pack["n"],
         "hit": pack["hit"],
         "mean_pips_net": pack["mean_pips_net"],
         "mean_R": pack["mean_R"],
+        "mean_gross_R": pack["mean_gross_R"],
+        "mean_cost_R": pack["mean_cost_R"],
         "R_ci95": [lo, hi],
+        "gross_R_ci95": [glo, ghi],
+        "cost_R_ci95": [clo, chi],
         "p_R_le0": p_two_sided_zero(boot),
         "p_R_gt0": p_one_sided_positive(boot),
         "majority_hit": pack["majority_hit"],
