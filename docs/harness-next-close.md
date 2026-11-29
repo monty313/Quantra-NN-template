@@ -29,3 +29,11 @@ Ties dropped (val): 5m 2,132, 10m 1,486.
 - PR #1. Do not touch it.
 - New feature columns. Do not add them.
 
+## TypeSafe skill (not a feature source)
+
+TypeSafe is installed at `.agents/skills/typesafe-ai`.
+It answers typed questions about text, images, and app state (Jev / System One).
+Our harness is numeric OHLC. Code already has the decision table.
+Do not wire TypeSafe/Jev into the 5m/10m close model.
+It is for later language/state judgments, not a next-close feature source.
+
