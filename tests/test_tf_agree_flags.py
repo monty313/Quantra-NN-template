@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 
 from holygrail.columns import FEATURE_COLUMNS
 from holygrail.features import build_features
